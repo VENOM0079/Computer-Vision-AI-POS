@@ -1,0 +1,36 @@
+Deployment Guidance
+1. Prerequisites
+You will need Python, Redis (for Django Channels), PostgreSQL, and a webcam.
+
+bash
+
+pip install django channels channels-redis psycopg2-binary ultralytics opencv-python websockets python-escpos
+2. Django Setup
+Create the Django project and app:
+bash
+
+django-admin startproject pos_core .
+python manage.py startapp core
+Move the provided models.py and consumers.py into the core app directory.
+Configure pos_core/settings.py for PostgreSQL and Channels (using channels_redis).
+Set up the ASGI routing to map ws/pos/ to the POSConsumer.
+3. Launching the System
+You need to run the components as separate processes in production:
+
+Process A (Django ASGI Server):
+
+bash
+
+daphne pos_core.asgi:application --port 8000
+Process B (YOLOv8 Vision Edge Worker):
+
+bash
+
+# Ensure camera is connected
+python cv_worker.py
+TIP
+
+Performance Optimization: For a commercial deployment, export the YOLOv8 PyTorch model (.pt) to TensorRT (.engine) or ONNX to maximize FPS on edge hardware (like an NVIDIA Jetson or dedicated GPU).
+
+4. Thermal Printer Setup
+Ensure your ESC/POS thermal printer is connected to the same subnet. Obtain its IP address from the self-test page and update the host parameter in the ThermalPrinterManager initialization within your views/consumers.
