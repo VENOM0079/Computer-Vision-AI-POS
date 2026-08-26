@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI POS Terminal</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    
+    <style>
+        /* --- Kiosk Terminal Constraints --- */
+        body {
+            user-select: none; /* Prevent text highlighting */
+            touch-action: pan-x pan-y; /* Prevent pinch-zoom gestures */
+            overflow: hidden; /* Hide main scrollbar */
+            background-color: #f4f6f8;
+        }
+
+        /* --- 3-Column Grid Layout --- */
+        .pos-container {
+            height: 100vh;
+            display: flex;
+        }
+        
+        .col-left { 
+            width: 25%; 
+            border-right: 1px solid #dee2e6; 
+            padding: 15px; 
+            display: flex; 
+            flex-direction: column; 
+            background: #fff;
+        }
+        
+        .col-mid { 
+            width: 50%; 
+            padding: 15px; 
+            overflow-y: auto; 
+        }
+        
+        .col-right { 
+            width: 25%; 
+            border-left: 1px solid #dee2e6; 
+            padding: 15px; 
+            display: flex; 
+            flex-direction: column; 
+            background: #fff;
+        }
+
+        /* --- Touch Target Standards --- */
+        /* Minimum 64x64px touch targets */
+        .touch-btn {
+            min-height: 64px;
+            min-width: 64px;
+            font-size: 1.25rem;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 8px;
+            transition: all 0.1s ease-out;
+            touch-action: manipulation; /* Fast tap response */
+        }
+        
+        /* High-contrast tactile active states */
+        .touch-btn:active {
+            transform: scale(0.95);
+            filter: brightness(0.85);
+            box-shadow: inset 0 3px 5px rgba(0,0,0,0.2);
+        }
+
+        /* Numpad Grid */
+        .numpad {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            margin-top: auto;
+        }
+
+        /* Product Grid */
+        .product-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+            gap: 15px;
+            align-content: start;
+        }
+        
+        .product-card {
+            background: white;
+            border: 2px solid transparent;
+            border-radius: 12px;
+            padding: 15px;
+            text-align: center;
+            min-height: 130px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+            transition: transform 0.1s, border-color 0.1s;
+        }
+
+        .product-card:active {
+            background-color: #f8f9fa;
+            border-color: #0d6efd;
+            transform: scale(0.96);
+        }
+
+        /* Receipt UI */
+        .receipt-area {
+            flex-grow: 1;
+            overflow-y: auto;
+            border: 1px solid #e9ecef;
+            background: #fdfdfd;
+            margin-bottom: 15px;
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .receipt-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 5px;
+            border-bottom: 1px dashed #ced4da;
+            font-size: 1.1rem;
+        }
+
+        /* Video Feed Overlay */
+        #camera-feed {
+            width: 100%;
+            border-radius: 12px;
+            background: #111;
+            aspect-ratio: 4/3;
+            object-fit: cover;
+            border: 3px solid #dee2e6;
+        }
+        
+        /* --- Strict 80mm Thermal Print CSS --- */
+        @media print {
+            /* Hide everything by default */
+            body * { visibility: hidden; }
+            
+            /* Only show receipt area */
+            .receipt-area, .receipt-area * { visibility: visible; }
+            
+            .receipt-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 80mm; /* Strict 80mm thermal paper constraint */
+                border: none;
+                padding: 0;
+                font-family: 'Courier New', Courier, monospace; /* Monospaced is crucial for thermal */
+                font-size: 12px;
+                color: #000;
+                background: white;
+                overflow: visible; /* Ensure content prints fully */
+            }
+            
+            .receipt-item { border-bottom: 1px solid #000; }
+        }
+    </style>
+</head>
+<body oncontextmenu="return false;"> <!-- Block Context Menu for Kiosk -->
+
+    <div class="pos-container">
+        
+        <!-- ================= LEFT COLUMN ================= -->
+        <div class="col-left">
+            <h5 class="mb-3 text-secondary"><i class="bi bi-upc-scan"></i> Vision Scanner</h5>
+            
+            <!-- Live WebRTC/Camera Feed overlay -->
+            <video id="camera-feed" autoplay playsinline muted></video>
+            
+            <div class="mt-2 text-center text-muted small" id="scan-status">
+                Waiting for detections...
+            </div>
+            
+            <!-- Virtual Touch Numpad -->
+            <div class="numpad mt-4">
+                <button class="btn btn-light border touch-btn">1</button>
+                <button class="btn btn-light border touch-btn">2</button>
+                <button class="btn btn-light border touch-btn">3</button>
+                <button class="btn btn-light border touch-btn">4</button>
+                <button class="btn btn-light border touch-btn">5</button>
+                <button class="btn btn-light border touch-btn">6</button>
+                <button class="btn btn-light border touch-btn">7</button>
+                <button class="btn btn-light border touch-btn">8</button>
+                <button class="btn btn-light border touch-btn">9</button>
+                <button class="btn btn-danger touch-btn">C</button>
+                <button class="btn btn-light border touch-btn">0</button>
+                <button class="btn btn-success touch-btn"><i class="bi bi-arrow-return-left"></i></button>
+            </div>
+            
+            <!-- Fullscreen API Toggle -->
+            <button class="btn btn-dark mt-3 touch-btn w-100" onclick="toggleFullScreen()">
+                <i class="bi bi-arrows-fullscreen me-2"></i> Kiosk Mode
+            </button>
+        </div>
+
+        <!-- ================= MIDDLE COLUMN ================= -->
+        <div class="col-mid">
+            <!-- Fast Filters -->
+            <div class="d-flex mb-4 gap-2 overflow-auto pb-2" style="white-space: nowrap;">
+                <button class="btn btn-primary touch-btn px-4 flex-fill">All Items</button>
+                <button class="btn btn-outline-secondary touch-btn px-4 bg-white">Produce</button>
+                <button class="btn btn-outline-secondary touch-btn px-4 bg-white">Bakery</button>
+                <button class="btn btn-outline-secondary touch-btn px-4 bg-white">Drinks</button>
+            </div>
+
+            <!-- Product Grid -->
+            <div class="product-grid" id="product-catalog">
+                <!-- Rendered via JS -->
+            </div>
+        </div>
+
+        <!-- ================= RIGHT COLUMN ================= -->
+        <div class="col-right">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="m-0">Current Order</h5>
+                <button class="btn btn-sm btn-outline-danger" onclick="clearCart()">Clear</button>
+            </div>
+            
+            <!-- Active Transaction Area -->
+            <div class="receipt-area" id="receipt">
+                <div class="text-center text-muted mt-5">Cart is empty</div>
+            </div>
+            
+            <!-- Order Totals -->
+            <div class="order-totals mt-auto pt-3 border-top">
+                <div class="d-flex justify-content-between fs-6 mb-1">
+                    <span class="text-secondary">Subtotal</span>
+                    <span id="subtotal" class="fw-medium">$0.00</span>
+                </div>
+                <div class="d-flex justify-content-between fs-6 mb-2">
+                    <span class="text-secondary">Tax (8%)</span>
+                    <span id="tax" class="fw-medium">$0.00</span>
+                </div>
+                <div class="d-flex justify-content-between fs-3 fw-bold mt-2">
+                    <span>Total</span>
+                    <span id="total" class="text-success">$0.00</span>
+                </div>
+                
+                <!-- Checkout Trigger -->
+                <button class="btn btn-success w-100 touch-btn mt-3 fw-bold text-uppercase shadow-sm" onclick="checkout()">
+                    Checkout & Print
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Application Logic -->
+    <script>
+        // --- Kiosk Native JS APIs ---
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.error(`Error attempting to enable fullscreen: ${err.message}`);
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+
+        // Initialize local camera feed (for demonstration or local edge setups)
+        // Note: In a decoupled setup, this would be an MJPEG/WebRTC stream from the Python CV worker.
+        navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => {
+                const videoEl = document.getElementById('camera-feed');
+                videoEl.srcObject = stream;
+            })
+            .catch(err => console.error("Camera permissions denied.", err));
+
+        // --- State Management ---
+        const MOCK_PRODUCTS = [
+            { id: 1, name: "Organic Apple", price: 1.20, class_id: 0, color: "#ffeaea", icon: "🍎" },
+            { id: 2, name: "Banana Bunch", price: 0.89, class_id: 1, color: "#fff9e6", icon: "🍌" },
+            { id: 3, name: "Water Bottle", price: 1.50, class_id: 2, color: "#e6f2ff", icon: "💧" },
+            { id: 4, name: "Croissant", price: 2.75, class_id: 3, color: "#fff0e6", icon: "🥐" },
+            { id: 5, name: "Coffee Cup", price: 3.50, class_id: 4, color: "#f2e6ff", icon: "☕" }
+        ];
+        
+        let cart = [];
+
+        // --- DOM Renders ---
+        function initCatalog() {
+            const container = document.getElementById('product-catalog');
+            MOCK_PRODUCTS.forEach(p => {
+                const el = document.createElement('div');
+                el.className = 'product-card';
+                el.style.backgroundColor = p.color;
+                el.innerHTML = `
+                    <div class="fs-1 mb-2">${p.icon}</div>
+                    <div class="fw-bold">${p.name}</div>
+                    <div class="text-primary mt-1">$${p.price.toFixed(2)}</div>
+                `;
+                el.onclick = () => addToCart(p);
+                container.appendChild(el);
+            });
+        }
+
+        function addToCart(product) {
+            const existing = cart.find(i => i.id === product.id);
+            if (existing) {
+                existing.qty++;
+            } else {
+                cart.push({ ...product, qty: 1 });
+            }
+            updateReceipt();
+        }
+
+        function clearCart() {
+            cart = [];
+            updateReceipt();
+        }
+
+        function updateReceipt() {
+            const receipt = document.getElementById('receipt');
+            if (cart.length === 0) {
+                receipt.innerHTML = '<div class="text-center text-muted mt-5">Cart is empty</div>';
+                updateTotals(0);
+                return;
+            }
+
+            receipt.innerHTML = '';
+            let subtotal = 0;
+            
+            cart.forEach(item => {
+                const itemTotal = item.qty * item.price;
+                subtotal += itemTotal;
+                
+                receipt.innerHTML += `
+                    <div class="receipt-item">
+                        <div class="fw-medium">${item.qty}x ${item.name}</div>
+                        <div class="fw-bold">$${itemTotal.toFixed(2)}</div>
+                    </div>
+                `;
+            });
+            
+            // Auto-scroll to bottom of receipt
+            receipt.scrollTop = receipt.scrollHeight;
+            updateTotals(subtotal);
+        }
+
+        function updateTotals(subtotal) {
+            const tax = subtotal * 0.08; // 8% Tax rate
+            const total = subtotal + tax;
+            
+            document.getElementById('subtotal').innerText = `$${subtotal.toFixed(2)}`;
+            document.getElementById('tax').innerText = `$${tax.toFixed(2)}`;
+            document.getElementById('total').innerText = `$${total.toFixed(2)}`;
+        }
+
+        function checkout() {
+            if(cart.length === 0) return alert("Cannot checkout empty cart.");
+            
+            // 1. Send transaction to Backend/Database via API/WebSocket
+            // socket.send(JSON.stringify({action: 'checkout', items: cart}));
+
+            // 2. Trigger hardware thermal printer via backend 
+            // OR use fallback browser print targeting the @media print CSS
+            window.print(); 
+            
+            // 3. Reset
+            clearCart();
+        }
+
+        initCatalog();
+
+        // --- Real-Time Django Channels WebSocket Integration ---
+        const wsProtocol = window.location.protocol === "https:" ? "wss://" : "ws://";
+        // Connect to the backend WebSocket route
+        const socket = new WebSocket(wsProtocol + window.location.host + "/ws/pos/");
+
+        socket.onopen = () => {
+            console.log("Connected to POS WebSocket");
+            document.getElementById('scan-status').innerHTML = '<span class="text-success"><i class="bi bi-wifi"></i> Edge CV Active</span>';
+        };
+
+        socket.onmessage = function(e) {
+            const data = JSON.parse(e.data);
+            
+            if (data.type === 'detection') {
+                const detectedClass = data.item.yolo_class_id;
+                
+                // Flash the scanner status UI
+                const statusEl = document.getElementById('scan-status');
+                statusEl.innerHTML = `<span class="text-primary fw-bold">Detected Class ID: ${detectedClass}</span>`;
+                setTimeout(() => statusEl.innerHTML = '<span class="text-success"><i class="bi bi-wifi"></i> Edge CV Active</span>', 1000);
+
+                // Map YOLO class to product and add to cart
+                const product = MOCK_PRODUCTS.find(p => p.class_id === detectedClass);
+                if (product) {
+                    addToCart(product);
+                } else {
+                    console.warn(`Unmapped YOLO Class ID detected: ${detectedClass}`);
+                }
+            }
+        };
+
+        socket.onclose = function(e) {
+            console.error('WebSocket disconnected');
+            document.getElementById('scan-status').innerHTML = '<span class="text-danger"><i class="bi bi-wifi-off"></i> Edge CV Disconnected</span>';
+        };
+    </script>
+</body>
+</html>
